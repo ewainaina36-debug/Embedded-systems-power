@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3-Phase Motor Controller</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      font-family: Arial, sans-serif;
+    }
+
+    body {
+      background: #0f172a;
+      color: white;
+      padding: 20px;
+    }
+
+    .container {
+      max-width: 1100px;
+      margin: auto;
+    }
+
+    .title {
+      text-align: center;
+      margin-bottom: 20px;
+      font-size: 28px;
+      font-weight: bold;
+      color: #38bdf8;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 20px;
+    }
+
+    .card {
+      background: #1e293b;
+      border-radius: 18px;
+      padding: 20px;
+      box-shadow: 0 8px 18px rgba(0,0,0,0.3);
+    }
+
+    .card h2 {
+      margin-bottom: 15px;
+      color: #38bdf8;
+      font-size: 20px;
+    }
+
+    .status {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      font-size: 18px;
+    }
+
+    .status span {
+      font-weight: bold;
+      color: #facc15;
+    }
+
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+
+    button {
+      border: none;
+      padding: 14px;
+      border-radius: 12px;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+
+    button:hover {
+      transform: scale(1.03);
+    }
+
+    .forward { background: #16a34a; color: white; }
+    .reverse { background: #2563eb; color: white; }
+    .stop    { background: #dc2626; color: white; }
+    .mode    { background: #f59e0b; color: white; }
+
+    .gauge-wrap {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 10px 0;
+    }
+
+    .gauge {
+      width: 220px;
+      height: 220px;
+      border-radius: 50%;
+      background: conic-gradient(#22c55e 0deg, #22c55e 180deg, #facc15 180deg, #facc15 250deg, #ef4444 250deg, #ef4444 360deg);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      position: relative;
+    }
+
+    .gauge::before {
+      content: "";
+      position: absolute;
+      width: 160px;
+      height: 160px;
+      background: #1e293b;
+      border-radius: 50%;
+    }
+
+    .needle {
+      position: absolute;
+      width: 6px;
+      height: 90px;
+      background: white;
+      bottom: 50%;
+      left: 50%;
+      transform-origin: bottom center;
+      transform: translateX(-50%) rotate(-90deg);
+      border-radius: 4px;
+      transition: transform 0.5s ease;
+      z-index: 2;
+    }
+
+    .gauge-value {
+      position: absolute;
+      font-size: 28px;
+      font-weight: bold;
+      z-index: 3;
+      color: white;
+    }
+
+    .footer {
+      text-align: center;
+      margin-top: 20px;
+      color: #94a3b8;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="title">3-Phase Induction Motor Dashboard</div>
+
+    <div class="grid">
+      <!-- STATUS -->
+      <div class="card">
+        <h2>Motor Status</h2>
+        <div class="status">
+          <div>State: <span id="state">STOPPED</span></div>
+          <div>Mode: <span id="mode">HYBRID</span></div>
+          <div>Alarm: <span id="alarm">OFF</span></div>
+          <div>WiFi: <span id="wifi">Disconnected</span></div>
+          <div>Firebase: <span id="firebase">Disconnected</span></div>
+        </div>
+      </div>
+
+      <!-- CONTROLS -->
+      <div class="card">
+        <h2>Motor Controls</h2>
+        <div class="controls">
+          <button class="forward" onclick="sendCommand('forward')">FORWARD</button>
+          <button class="reverse" onclick="sendCommand('reverse')">REVERSE</button>
+          <button class="stop" onclick="sendCommand('stop')">STOP</button>
+          <button class="mode" onclick="setMode()">CHANGE MODE</button>
+        </div>
+      </div>
+
+      <!-- TEMPERATURE -->
+      <div class="card">
+        <h2>Temperature Gauge</h2>
+        <div class="gauge-wrap">
+          <div class="gauge">
+            <div class="needle" id="needle"></div>
+            <div class="gauge-value"><span id="temp">0.0</span>°C</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="footer">ESP32 + Firebase Realtime Motor Monitoring System</div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getDatabase, ref, onValue, update } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    // ================= FIREBASE CONFIG =================
+  const firebaseConfig = {
+  apiKey: "AIzaSyCNQ2_FIkusakqNY3Ba3hVY_bxq-Z36li0",
+  authDomain: "induction-motor-3ab10.firebaseapp.com",
+  databaseURL: "https://induction-motor-3ab10-default-rtdb.firebaseio.com",
+  projectId: "induction-motor-3ab10",
+  storageBucket: "induction-motor-3ab10.firebasestorage.app",
+  messagingSenderId: "1039606942347",
+  appId: "1:1039606942347:web:61fe34787754581c56228e"
+};
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+    const motorRef = ref(db, "motor");
+
+    // ================= UI ELEMENTS =================
+    const stateEl = document.getElementById("state");
+    const modeEl = document.getElementById("mode");
+    const alarmEl = document.getElementById("alarm");
+    const wifiEl = document.getElementById("wifi");
+    const firebaseEl = document.getElementById("firebase");
+    const tempEl = document.getElementById("temp");
+    const needleEl = document.getElementById("needle");
+
+    // ================= READ LIVE DATA =================
+    onValue(motorRef, (snapshot) => {
+      const data = snapshot.val();
+      if (!data) return;
+
+      stateEl.textContent = data.state || "STOPPED";
+      modeEl.textContent = data.mode || "HYBRID";
+      alarmEl.textContent = data.alarm ? "ON" : "OFF";
+      wifiEl.textContent = data.wifi ? "Connected" : "Disconnected";
+      firebaseEl.textContent = data.firebase ? "Connected" : "Disconnected";
+
+      const temp = parseFloat(data.temperature || 0);
+      tempEl.textContent = temp.toFixed(1);
+
+      // Gauge needle: map 0–100°C to -90deg to +90deg
+      const angle = (temp / 100) * 180 - 90;
+      needleEl.style.transform = `translateX(-50%) rotate(${angle}deg)`;
+    });
+
+    // ================= SEND COMMAND =================
+    window.sendCommand = function(command) {
+      update(motorRef, { command: command });
+    };
+
+    // ================= CHANGE MODE =================
+    window.setMode = function() {
+      const currentMode = modeEl.textContent;
+
+      let nextMode = "HYBRID";
+      if (currentMode === "HYBRID") nextMode = "OFFLINE";
+      else if (currentMode === "OFFLINE") nextMode = "ONLINE";
+      else if (currentMode === "ONLINE") nextMode = "HYBRID";
+
+      update(motorRef, { mode: nextMode });
+    };
+  </script>
+</body>
+</html>
